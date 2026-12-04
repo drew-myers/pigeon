@@ -1,3 +1,4 @@
+import pf.Duration
 import pf.Env
 import pf.IOErr
 import pf.OsStr
@@ -259,4 +260,60 @@ Store :: [].{
 			"query message log",
 		)
 	}
+
+	find_stale_session_dirs! : Path, [Exclude(Str), ExcludeNone], Duration => Try(List({ name : Str, path : Path }), [PruneErr(IOErr, Path)])
+	find_stale_session_dirs! = |base_dir, exclude, max_age| {
+		entries = match Path.list!(base_dir) {
+			Ok(paths) => paths
+			Err(PathErr(NotFound, _)) => {
+				return Ok([])
+			}
+			Err(PathErr(err, path)) => {
+				return Err(PruneErr(err, path))
+			}
+		}
+		now = Utc.now!()
+		var $stale = []
+		for entry in entries {
+			is_dir = Path.is_dir!(entry) ?? False
+			name = Path.filename(entry).map_ok(Path.display) ?? ""
+			excluded = match exclude {
+				Exclude(cur) => name == cur
+				ExcludeNone => False
+			}
+			if is_dir and name.starts_with("session-") and !excluded {
+				# In SQLite WAL mode, recent writes update pigeon.db-wal before checkpointing.
+				match latest_mtime!(entry) {
+					Ok(modified) if now.since(modified) >= max_age => {
+						$stale = $stale.append({ name, path: entry })
+					}
+					_ => {}
+				}
+			}
+		}
+		Ok($stale)
+	}
+
+	latest_mtime! : Path => Try(Utc, [NoMtime])
+	latest_mtime! = |dir| {
+		candidates = [dir, dir.join("pigeon.db"), dir.join("pigeon.db-wal")]
+		var $newest = Err(NoMtime)
+		for p in candidates {
+			match Path.time_modified!(p) {
+				Ok(t) => {
+					$newest = match $newest {
+						Err(NoMtime) => Ok(t)
+						Ok(cur) if t > cur => Ok(t)
+						Ok(cur) => Ok(cur)
+					}
+				}
+				Err(_) => {}
+			}
+		}
+		$newest
+	}
+
+	delete_session_dir! : Path => Try({}, [PruneErr(IOErr, Path)])
+	delete_session_dir! = |dir|
+		Path.delete_all!(dir).map_err(|PathErr(err, path)| PruneErr(err, path))
 }

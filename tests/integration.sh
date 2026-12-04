@@ -22,6 +22,17 @@ cmd="${1:-}"
 shift || true
 
 case "$cmd" in
+  ls)
+    sessions="[]"
+    for f in "$DIR"/blocks/*.json; do
+      [ -e "$f" ] || continue
+      sid=$(jq -r '.session_id' "$f")
+      sessions=$(jq -n --argjson arr "$sessions" --arg s "$sid" \
+        'if ($arr | map(.session_id) | index($s)) != null then $arr else $arr + [{session_id: $s, label: $s}] end')
+    done
+    jq -n --argjson s "$sessions" '{sessions: $s}'
+    ;;
+
   whoami)
     block="${REX_BLOCK:?REX_BLOCK missing}"
     meta="$DIR/blocks/$block.json"
@@ -437,5 +448,37 @@ echo "$mesh_skill" | grep -q 'Your parent can also be addressed as `parent`'
 
 general_skill=$(env -u REX_BLOCK "$PGN" skill)
 echo "$general_skill" | grep -q '# Pigeon (`pgn`)'
+
+echo "15. Prune stale dead sessions (>7d) via pgn prune and auto-prune on register"
+DEAD_OLD="$PIGEON_STATE_DIR/session-dead0000-0000-7000-8000-000000000001"
+DEAD_RECENT="$PIGEON_STATE_DIR/session-dead0000-0000-7000-8000-000000000002"
+LIVE_OLD="$PIGEON_STATE_DIR/session-bbbb0000-0000-7000-8000-000000000002"
+mkdir -p "$DEAD_OLD/notify" "$DEAD_RECENT/notify"
+touch "$DEAD_OLD/pigeon.db" "$DEAD_RECENT/pigeon.db"
+touch -t 202001010000 "$DEAD_OLD/pigeon.db" "$DEAD_OLD"
+# Also backdate the live session B directory to verify live sessions are never pruned
+touch -t 202001010000 "$LIVE_OLD/pigeon.db" "$LIVE_OLD"
+if [ -f "$LIVE_OLD/pigeon.db-wal" ]; then
+  touch -t 202001010000 "$LIVE_OLD/pigeon.db-wal"
+fi
+
+prune_out=$(env -u REX_BLOCK "$PGN" prune)
+assert_eq "Pruned 1 stale session." "$prune_out" "pgn prune deletes only dead >7d session"
+test ! -e "$DEAD_OLD"
+test -d "$DEAD_RECENT"
+test -d "$LIVE_OLD"
+
+prune_again=$(env -u REX_BLOCK "$PGN" prune)
+assert_eq "Nothing to prune." "$prune_again" "second prune is a no-op"
+
+# Verify opportunistic auto-prune on register
+DEAD_OLD2="$PIGEON_STATE_DIR/session-dead0000-0000-7000-8000-000000000003"
+mkdir -p "$DEAD_OLD2/notify"
+touch "$DEAD_OLD2/pigeon.db"
+touch -t 202001010000 "$DEAD_OLD2/pigeon.db" "$DEAD_OLD2"
+REX_BLOCK="$ORCH_A" "$PGN" register >/dev/null
+test ! -e "$DEAD_OLD2"
+test -d "$DEAD_RECENT"
+test -d "$LIVE_OLD"
 
 echo "ALL INTEGRATION TESTS PASSED!"

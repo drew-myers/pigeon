@@ -27,6 +27,8 @@ Help :: [].{
 		\\      Claim and print queued messages for the current pane.
 		\\  skill [--stub]
 		\\      Print agent usage instructions tailored to this pane's role.
+		\\  prune
+		\\      Remove state directories older than 7 days for closed Rex sessions.
 		\\
 		\\Run 'pgn <command> --help' for details on a specific command.
 
@@ -111,5 +113,10 @@ Help :: [].{
 				\\
 				\\Options:
 				\\  --stub  Print the SKILL.md stub with YAML frontmatter for installation
+			Prune =>
+				\\Usage: pgn prune
+				\\
+				\\Remove state directories under ~/.local/state/pigeon/ that are older than
+				\\7 days and no longer correspond to a live Rex session.
 		}
 }

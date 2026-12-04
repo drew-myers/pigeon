@@ -1,7 +1,7 @@
 import Agents
 
 Args :: [].{
-	Subcommand : [Spawn, Send, Ls, Log, Mesh, Rename, Register, Recv, Skill]
+	Subcommand : [Spawn, Send, Ls, Log, Mesh, Rename, Register, Recv, Skill, Prune]
 
 	subcommand_to_str : Subcommand -> Str
 	subcommand_to_str = |cmd|
@@ -15,6 +15,7 @@ Args :: [].{
 			Register => "register"
 			Recv => "recv"
 			Skill => "skill"
+			Prune => "prune"
 		}
 
 	parse_subcommand : Str -> Try(Subcommand, [UnknownCommand(Str)])
@@ -29,6 +30,7 @@ Args :: [].{
 			"register" => Ok(Register)
 			"recv" => Ok(Recv)
 			"skill" => Ok(Skill)
+			"prune" => Ok(Prune)
 			other => Err(UnknownCommand(other))
 		}
 
@@ -56,6 +58,7 @@ Args :: [].{
 		Log(LogOpts),
 		Mesh(MeshOpts),
 		Skill(SkillOpts),
+		Prune,
 	]
 
 	ParseErr : [
@@ -86,6 +89,7 @@ Args :: [].{
 					Log => parse_log(rest, { filter: All, limit: 50, json: False })
 					Mesh => parse_mesh(rest, { action: Status, json: False })
 					Skill => parse_skill(rest, Guide)
+					Prune => parse_prune(rest)
 				}
 		}
 
@@ -236,6 +240,15 @@ Args :: [].{
 			["--stub", .. as rest] => parse_skill(rest, Stub)
 			[other, ..] => Err(UnknownOption(Skill, other))
 		}
+
+	parse_prune : List(Str) -> Try(Command, ParseErr)
+	parse_prune = |args|
+		match args {
+			[] => Ok(Prune)
+			["-h", ..] | ["--help", ..] => Ok(ShowSubHelp(Prune))
+			[flag, ..] if flag.starts_with("-") => Err(UnknownOption(Prune, flag))
+			[other, ..] => Err(UnexpectedArg(Prune, other))
+		}
 }
 
 expect Args.parse([]) == Ok(ShowHelp)
@@ -262,3 +275,6 @@ expect Args.parse(["rename", "orchestrator"]) == Ok(Rename({ name: "orchestrator
 expect Args.parse(["skill"]) == Ok(Skill({ mode: Guide }))
 expect Args.parse(["skill", "--stub"]) == Ok(Skill({ mode: Stub }))
 expect Args.parse(["skill", "--help"]) == Ok(ShowSubHelp(Skill))
+expect Args.parse(["prune"]) == Ok(Prune)
+expect Args.parse(["prune", "--help"]) == Ok(ShowSubHelp(Prune))
+expect Args.parse(["prune", "--foo"]) == Err(UnknownOption(Prune, "--foo"))

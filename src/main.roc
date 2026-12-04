@@ -1,5 +1,6 @@
 app [main!] { pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst" }
 
+import pf.Duration
 import pf.Env
 import pf.IOErr
 import pf.OsStr
@@ -43,6 +44,7 @@ run! = |args|
 		Log(opts) => cmd_log!(opts)
 		Mesh(opts) => cmd_mesh!(opts)
 		Skill(opts) => cmd_skill!(opts)
+		Prune => cmd_prune!()
 	}
 
 # --- Session setup ---
@@ -156,6 +158,8 @@ cmd_register! = |opts| {
 	if opts.sync_rex {
 		sync_rex_labels!(env, caller.block_id, caller.name)
 	}
+
+	_ = prune_stale!(Exclude(Agents.sanitize_id(env.ctx.session_id)))
 
 	notify = Store.notify_path(env.dir, caller.block_id).display()
 	if opts.json {
@@ -499,6 +503,39 @@ cmd_skill! = |opts|
 			}
 	}
 
+prune_stale! : [Exclude(Str), ExcludeNone] => Try(List(Str), _)
+prune_stale! = |exclude| {
+	base = Store.base_state_dir!()?
+	max_age = Duration.seconds(7 * 24 * 60 * 60)
+	candidates = Store.find_stale_session_dirs!(base, exclude, max_age)?
+	if candidates.is_empty() {
+		return Ok([])
+	}
+
+	live_sessions = Rex.list_sessions!()?
+	live_set = Dict.from_list(live_sessions.map(|id| (Agents.sanitize_id(id), {})))
+
+	var $pruned = []
+	for entry in candidates {
+		if !live_set.contains(entry.name) {
+			Store.delete_session_dir!(entry.path)?
+			$pruned = $pruned.append(entry.name)
+		}
+	}
+	Ok($pruned)
+}
+
+cmd_prune! : () => Try({}, _)
+cmd_prune! = || {
+	pruned = prune_stale!(ExcludeNone)?
+	if pruned.is_empty() {
+		Stdout.line!("Nothing to prune.")
+	} else {
+		noun = if pruned.len() == 1 { "session" } else { "sessions" }
+		Stdout.line!("Pruned ${pruned.len().to_str()} stale ${noun}.")
+	}
+}
+
 # --- Error formatting ---
 
 describe : _ -> Str
@@ -548,6 +585,7 @@ describe = |err|
 		SpawnNoBlocks => "Rex created a window without any block IDs."
 		MissingStateDir => "Could not determine state directory (set PIGEON_STATE_DIR, XDG_STATE_HOME, or HOME)."
 		StateDirErr(io_err, path) => "Failed to create state directory '${path.display()}': ${io_err.to_str()}"
+		PruneErr(io_err, path) => "Failed to prune '${path.display()}': ${io_err.to_str()}"
 		DbOpenErr(path, db_err) => "Failed to open SQLite database '${path.display()}': ${db_err.to_str()}"
 		DbErr(op, db_err) => "Database error during ${op}: ${db_err.to_str()}"
 		DbClosed => "Database connection was closed unexpectedly."

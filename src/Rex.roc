@@ -113,6 +113,22 @@ Rex :: [].{
 		decode_windows(out)
 	}
 
+	decode_sessions : Str -> Try(List(Str), [RexJsonErr(Str, Str)])
+	decode_sessions = |json| {
+		parsed : Try({ sessions : List({ session_id : Str }) }, _)
+		parsed = Json.parse(json)
+		match parsed {
+			Ok(res) => Ok(res.sessions.map(|s| s.session_id))
+			Err(err) => Err(RexJsonErr("rex ls --json", Str.inspect(err)))
+		}
+	}
+
+	list_sessions! : () => Try(List(Str), _)
+	list_sessions! = || {
+		out = run_rex!(["ls", "--json"])?
+		decode_sessions(out)
+	}
+
 	decode_program_status : Str -> Try(Status, [NoRecords])
 	decode_program_status = |json| {
 		parsed : Try({ records : List({ state : Str }) }, _)
@@ -241,3 +257,5 @@ expect Rex.decode_process_status("{\"last_exit\":null}") == Running
 expect Rex.decode_process_status("{\"last_exit\":0}") == Exited(0)
 expect Rex.decode_spawn("{\"window_id\":\"w1\",\"block_ids\":[\"b1\"]}") == Ok({ block_id: "b1", window_id: "w1" })
 expect Rex.decode_spawn("{\"window_id\":\"w1\",\"block_ids\":[]}") == Err(SpawnNoBlocks)
+expect Rex.decode_sessions("{\"sessions\":[{\"session_id\":\"session:1\",\"label\":\"a\"},{\"session_id\":\"session:2\",\"label\":\"b\"}]}")
+	== Ok(["session:1", "session:2"])

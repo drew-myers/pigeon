@@ -39,6 +39,7 @@ pgn rename <name> [--json]                                    # rename current a
 pgn register [--name <name>] [--sync-rex] [--json]            # register current Rex pane
 pgn recv [--peek] [--json]                                    # claim queued messages for current pane
 pgn skill [--stub]                                            # print context-aware agent skill guide (or SKILL.md stub)
+pgn prune                                                     # remove >7d state dirs for closed Rex sessions
 ```
 
 Inside `pi`, the extension also provides `/pgn [ls|mute|unmute|recv]` and syncs `/name` renames with `pgn rename`.
