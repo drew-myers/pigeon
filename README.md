@@ -1,6 +1,6 @@
 # pigeon (`pgn`)
 
-Lightweight inter-agent messaging for `pi` sessions running in `rex` terminal tabs.
+Messenger pigeons for agents. Lightweight inter-agent messaging for `pi` sessions running in `rex` terminal tabs.
 
 - **Scoped per `rex` session:** each Rex session gets its own SQLite database under `~/.local/state/pigeon/<session_id>/pigeon.db`.
 - **Rex as live source of truth:** `pgn` queries Rex for live tabs, labels, and OSC 7501 `program_status` (`working`, `idle`, `blocked`, `done`, `error`).
