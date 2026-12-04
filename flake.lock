@@ -1,0 +1,111 @@
+{
+  "nodes": {
+    "basic-cli": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-x86-darwin": "nixpkgs-x86-darwin",
+        "roc-overlay": "roc-overlay",
+        "rust-overlay": "rust-overlay"
+      },
+      "locked": {
+        "lastModified": 1796115284,
+        "narHash": "sha256-XvpyQ1OOFVeef19e68ZEZlapHqPFQ5XpWiiMq3yAE3k=",
+        "owner": "roc-lang",
+        "repo": "basic-cli",
+        "rev": "56641b646edda7049fad96650c834c9d941b49f3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "roc-lang",
+        "repo": "basic-cli",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1787498568,
+        "narHash": "sha256-9i/VTdusq/+NM/tz+J1Re+ojkMB8MBf0QshnYfzHz30=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "56c02bc00adcf003215cc4bd996d6efaf4cff188",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs-x86-darwin": {
+      "locked": {
+        "lastModified": 1787323337,
+        "narHash": "sha256-PqomwlB2WugM9MC4tV1L2/yosMOfug3KBDjmqOqD1bU=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "6062ba1a1b8b6281b12533c9075a2dbeb38f7e49",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-26.05-darwin",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "roc-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "basic-cli",
+          "nixpkgs"
+        ],
+        "nixpkgs-darwin": [
+          "basic-cli",
+          "nixpkgs-x86-darwin"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794554775,
+        "narHash": "sha256-ZB7yiDEs11sNrCjT2O73hyGSbfbwEGJz1jqfhLPc7l0=",
+        "owner": "roc-lang",
+        "repo": "roc-overlay",
+        "rev": "67491987eb6ef2423d9a6e5901f6a8e439d8566c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "roc-lang",
+        "repo": "roc-overlay",
+        "rev": "67491987eb6ef2423d9a6e5901f6a8e439d8566c",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "basic-cli": "basic-cli"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "basic-cli",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1787540965,
+        "narHash": "sha256-48/4bbmK3W3Av3YPnrFb/tVQXPvBwU6kyM3Pb13VVD8=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "ab450d47a3f906d19de1b332915bfc6e5b29c853",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

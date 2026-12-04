@@ -1,0 +1,7 @@
+/result
+/result-*
+/pgn
+*.db
+*.db-shm
+*.db-wal
+.direnv/
