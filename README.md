@@ -28,7 +28,7 @@ Sent messages are queued internally in a per-session sqlite db until `pgn recv` 
 Agents could manually bash call receive but the pi extension makes this a bit more graceful by listening and injecting incoming messages into the agent session with some relevant metadata.
 
 ### Context Management and Agent Instruction
-The install command installs a thin skill (via `rex skill --stub`) that points to `rex skill`. That sleight of hand allows us to return different information from `rex skill` based on whether the caller is parent or child, or if mesh mode is on!
+The install command installs a thin skill (via `pgn skill --stub`) that points to `pgn skill`. That sleight of hand allows us to return different information from `pgn skill` based on whether the caller is parent or child, or if mesh mode is on!
 
 ## Build & install
 
@@ -60,7 +60,7 @@ pgn log [target] [--limit N] [--json]                         # show session mes
 pgn mesh [on|off|status] [--json]                             # toggle session-wide peer messaging
 pgn rename <name> [--json]                                    # rename current agent and sync Rex label
 pgn register [--name <name>] [--sync-rex] [--json]            # register current Rex pane
-pgn recv [--peek] [--json]                                    # claim queued messages for current pane
+pgn recv [--peek | --watch] [--json]                          # claim queued messages for current pane (or stream with --watch)
 pgn skill [--stub]                                            # print context-aware agent skill guide (or SKILL.md stub)
 pgn prune                                                     # remove >7d state dirs for closed Rex sessions
 ```
