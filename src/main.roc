@@ -34,6 +34,7 @@ run! : List(Str) => Try({}, _)
 run! = |args|
 	match Args.parse(args)? {
 		ShowHelp => Stdout.line!(Help.main)
+		ShowVersion => Stdout.line!("pgn ${Help.version}")
 		ShowSubHelp(sub) => Stdout.line!(Help.subcommand(sub))
 		Register(opts) => cmd_register!(opts)
 		Rename(opts) => cmd_rename!(opts)

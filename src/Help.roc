@@ -1,12 +1,16 @@
 import Args
 
 Help :: [].{
+	version : Str
+	version = "0.1.0"
+
 	main : Str
 	main =
 		\\pgn - lightweight inter-agent messaging for pi + rex
 		\\
 		\\Usage:
 		\\  pgn <command> [options]
+		\\  pgn --version | -V
 		\\
 		\\Commands:
 		\\  spawn <name> [--focus] [-c <dir>] [-- <cmd...>]

@@ -494,5 +494,7 @@ wait "$WATCH_PID" 2>/dev/null || true
 assert_eq "2" "$(wc -l < "$WATCH_OUT" | tr -d ' ')" "watch emitted 2 NDJSON lines"
 assert_eq "queued before watch" "$(sed -n '1p' "$WATCH_OUT" | jq -r '.body')" "first streamed line matches pre-queued message"
 assert_eq "sent while watching" "$(sed -n '2p' "$WATCH_OUT" | jq -r '.body')" "second streamed line matches live message"
+assert_eq "pgn 0.1.0" "$("$PGN" --version)" "--version prints version"
+assert_eq "pgn 0.1.0" "$("$PGN" -V)" "-V prints version"
 
 echo "ALL INTEGRATION TESTS PASSED!"

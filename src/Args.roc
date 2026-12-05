@@ -48,6 +48,7 @@ Args :: [].{
 
 	Command : [
 		ShowHelp,
+		ShowVersion,
 		ShowSubHelp(Subcommand),
 		Register(RegisterOpts),
 		Rename(RenameOpts),
@@ -78,6 +79,7 @@ Args :: [].{
 	parse = |args|
 		match args {
 			[] | ["-h"] | ["--help"] | ["help"] => Ok(ShowHelp)
+			["-V"] | ["--version"] | ["version"] => Ok(ShowVersion)
 			["help", sub, ..] => Ok(ShowSubHelp(parse_subcommand(sub)?))
 			[name, .. as rest] =>
 				match parse_subcommand(name)? {
@@ -292,3 +294,6 @@ expect Args.parse(["skill", "--help"]) == Ok(ShowSubHelp(Skill))
 expect Args.parse(["prune"]) == Ok(Prune)
 expect Args.parse(["prune", "--help"]) == Ok(ShowSubHelp(Prune))
 expect Args.parse(["prune", "--foo"]) == Err(UnknownOption(Prune, "--foo"))
+expect Args.parse(["--version"]) == Ok(ShowVersion)
+expect Args.parse(["-V"]) == Ok(ShowVersion)
+expect Args.parse(["version"]) == Ok(ShowVersion)
