@@ -1,11 +1,34 @@
 # pigeon (`pgn`)
 
-Messenger pigeons for agents. Lightweight inter-agent messaging for `pi` sessions running in `rex` terminal tabs.
+Messenger pigeons for agents on pi+rex.
 
-- **Scoped per `rex` session:** each Rex session gets its own SQLite database under `~/.local/state/pigeon/<session_id>/pigeon.db`.
-- **Rex as live source of truth:** `pgn` queries Rex for live tabs, labels, and OSC 7501 `program_status` (`working`, `idle`, `blocked`, `done`, `error`).
-- **Parent/child by default:** children address their orchestrator with `parent`; opt into peer-to-peer messaging with `pgn mesh on`.
-- **Zero-keystroke push delivery:** `pi-extension/pigeon.ts` watches a per-pane notify file and delivers incoming messages into `pi` via `pi.sendMessage(..., { deliverAs: "followUp", triggerTurn: true })`.
+In my current workflow, I want an agent to correspond to one pi session in a rex block. This allows me to monitor, steer, rewind, yada yada any agent in a network independently. It also gives a nice amount of durability without needing to try very had.
+The downside is that communication between agents stinks, out of the box the agents have to send keystrokes to other rex blocks via the rex cli, yuck.
+
+So this exists to try and provide a minimal messaging system for agents. It does this with a cli tool and a pi extension that wires it in to the harness.
+
+## How does it work?
+
+### Agent Registry
+In order to message effectively you need some kind of registry. On startup each pi instance registers as a top-level agent.
+
+When `pgn spawn` is called it registers the new instance as a child of the calling rex block (and agent there-in).
+
+`pgn ls` lists all the agents visible from the current rex block. It also provides identifying information about each agent as well as its current status provided via [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status).
+
+By default messaging is only allowed between parent and child, children only see of their own parent (or their own children) on `ls`.
+
+If you want to get crazy and go swarm mode, `pgn mesh on` will allow all agents to find and message one another within the current rex session.
+
+### Messaging
+With that identifying information agents can send messages by just bash calling `pgn send <target> <message>`.
+
+Sent messages are queued internally in a per-session sqlite db until `pgn recv` is called.
+
+Agents could manually bash call receive but the pi extension makes this a bit more graceful by listening and injecting incoming messages into the agent session with some relevant metadata.
+
+### Context Management and Agent Instruction
+The install command installs a thin skill (via `rex skill --stub`) that points to `rex skill`. That sleight of hand allows us to return different information from `rex skill` based on whether the caller is parent or child, or if mesh mode is on!
 
 ## Build & install
 
@@ -51,13 +74,3 @@ nix flake check   # runs Roc unit tests (`roc test`) and integration tests (`tes
 nix develop       # shell with pinned Roc nightly, sqlite, and jq
 ```
 
-## Agent skill
-
-`just install-skill` installs a small `SKILL.md` stub at `~/.agents/skills/pigeon/SKILL.md` (discovered automatically by `pi` and other Agent Skills tools) that instructs agents to run `pgn skill`.
-
-`pgn skill` inspects the current Rex pane's role and prints a tailored guide:
-
-- **Parentless (tree mode):** orchestrator guide (`pgn spawn`, `pgn send`, `pgn ls`, `pgn log`, `pgn mesh on`).
-- **Child (tree mode):** minimal guide focused on replying with `pgn send parent`.
-- **Mesh mode (`pgn mesh on`):** peer-to-peer discovery and messaging guide.
-- **Outside Rex:** general CLI overview.
