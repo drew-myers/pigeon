@@ -23,8 +23,8 @@ Help :: [].{
 		\\      Rename the current agent and update its Rex label.
 		\\  register [--name <name>] [--sync-rex] [--json]
 		\\      Register the current Rex pane (called automatically by the pi extension).
-		\\  recv [--peek] [--json]
-		\\      Claim and print queued messages for the current pane.
+		\\  recv [--peek | --watch] [--json]
+		\\      Claim and print queued messages for the current pane (or stream with --watch).
 		\\  skill [--stub]
 		\\      Print agent usage instructions tailored to this pane's role.
 		\\  prune
@@ -96,15 +96,17 @@ Help :: [].{
 				\\Options:
 				\\  --name NAME  Set or update this agent's name
 				\\  --sync-rex   Also update the Rex block label to match the agent name
-				\\  --json       Output JSON (includes notify_path for the pi extension)
+				\\  --json       Output JSON
 			Recv =>
-				\\Usage: pgn recv [--peek] [--json]
+				\\Usage: pgn recv [--peek | --watch] [--json]
 				\\
-				\\Atomically claim all queued undelivered messages for the current Rex pane.
+				\\Atomically claim queued undelivered messages for the current Rex pane.
+				\\With --watch, stay running and emit messages as they arrive (NDJSON with --json).
 				\\
 				\\Options:
-				\\  --peek  Inspect queued messages without marking them delivered
-				\\  --json  Output JSON
+				\\  --peek       Inspect queued messages without marking them delivered
+				\\  -w, --watch  Keep running and stream incoming messages as they arrive
+				\\  --json       Output JSON (array normally, one JSON object per line with --watch)
 			Skill =>
 				\\Usage: pgn skill [--stub]
 				\\

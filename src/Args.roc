@@ -41,7 +41,7 @@ Args :: [].{
 	SpawnOpts : { name : Str, focus : Bool, cwd : [Given(Str), None], json : Bool, cmd : List(Str) }
 	SendOpts : { target : Str, body : [Inline(Str), Stdin], json : Bool }
 	LsOpts : { all : Bool, json : Bool }
-	RecvOpts : { mode : [Claim, Peek], json : Bool }
+	RecvOpts : { mode : [Claim, Peek, Watch], json : Bool }
 	LogOpts : { filter : [All, Involving(Str)], limit : I64, json : Bool }
 	MeshOpts : { action : MeshAction, json : Bool }
 	SkillOpts : { mode : [Guide, Stub] }
@@ -69,6 +69,7 @@ Args :: [].{
 		UnexpectedArg(Subcommand, Str),
 		InvalidLimit(Str),
 		InvalidMeshAction(Str),
+		IncompatibleOptions(Str, Str),
 		EmptyName,
 		ReservedName(Str),
 	]
@@ -195,7 +196,18 @@ Args :: [].{
 		match args {
 			[] => Ok(Recv(opts))
 			["-h", ..] | ["--help", ..] => Ok(ShowSubHelp(Recv))
-			["--peek", .. as rest] => parse_recv(rest, { ..opts, mode: Peek })
+			["--peek", .. as rest] =>
+				if opts.mode == Watch {
+					Err(IncompatibleOptions("--peek", "--watch"))
+				} else {
+					parse_recv(rest, { ..opts, mode: Peek })
+				}
+			["--watch", .. as rest] | ["-w", .. as rest] =>
+				if opts.mode == Peek {
+					Err(IncompatibleOptions("--peek", "--watch"))
+				} else {
+					parse_recv(rest, { ..opts, mode: Watch })
+				}
 			["--json", .. as rest] => parse_recv(rest, { ..opts, json: True })
 			[other, ..] => Err(UnknownOption(Recv, other))
 		}
@@ -271,6 +283,8 @@ expect Args.parse(["log", "worker-a", "-n", "10", "--json"])
 expect Args.parse(["mesh", "on"]) == Ok(Mesh({ action: On, json: False }))
 expect Args.parse(["mesh", "maybe"]) == Err(InvalidMeshAction("maybe"))
 expect Args.parse(["recv", "--peek", "--json"]) == Ok(Recv({ mode: Peek, json: True }))
+expect Args.parse(["recv", "--watch", "--json"]) == Ok(Recv({ mode: Watch, json: True }))
+expect Args.parse(["recv", "--peek", "--watch"]) == Err(IncompatibleOptions("--peek", "--watch"))
 expect Args.parse(["rename", "orchestrator"]) == Ok(Rename({ name: "orchestrator", json: False }))
 expect Args.parse(["skill"]) == Ok(Skill({ mode: Guide }))
 expect Args.parse(["skill", "--stub"]) == Ok(Skill({ mode: Stub }))

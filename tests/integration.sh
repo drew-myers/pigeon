@@ -296,8 +296,7 @@ echo "1. Auto-register root orchestrator"
 reg_json=$(REX_BLOCK="$ORCH_A" "$PGN" register --json)
 assert_eq "orch0001" "$(echo "$reg_json" | jq -r '.name')" "default name uses short block id"
 assert_eq "null" "$(echo "$reg_json" | jq -r '.parent_block_id')" "root has null parent"
-orch_notify=$(echo "$reg_json" | jq -r '.notify_path')
-test -d "$(dirname "$orch_notify")"
+assert_eq "false" "$(echo "$reg_json" | jq 'has("notify_path")')" "register does not leak notify_path"
 
 echo "2. Rename updates agent, Rex block label, and Rex window label"
 ren_json=$(REX_BLOCK="$ORCH_A" "$PGN" rename orchestrator --json)
@@ -337,12 +336,7 @@ set_process "$WORKER_B" '{"last_exit":0}'
 echo "5. Send messages (arg + stdin + --help inside message body)"
 s1=$(REX_BLOCK="$ORCH_A" "$PGN" send worker-a --json "implement auth --help")
 assert_eq "1" "$(echo "$s1" | jq -r '.id')" "first message id is 1"
-worker_a_notify=$(REX_BLOCK="$WORKER_A" "$PGN" register --json | jq -r '.notify_path')
-test -f "$worker_a_notify"
-assert_eq "1" "$(tr -d '\n' < "$worker_a_notify")" "notify file written with msg id"
-
 printf 'line one\nline two\n' | REX_BLOCK="$ORCH_A" "$PGN" send worker-a >/dev/null
-assert_eq "2" "$(tr -d '\n' < "$worker_a_notify")" "notify file updated with msg id 2"
 
 echo "6. pgn ls visibility and live Rex statuses"
 ls_orch=$(REX_BLOCK="$ORCH_A" "$PGN" ls --json)
@@ -480,5 +474,25 @@ REX_BLOCK="$ORCH_A" "$PGN" register >/dev/null
 test ! -e "$DEAD_OLD2"
 test -d "$DEAD_RECENT"
 test -d "$LIVE_OLD"
+
+echo "16. Streaming pgn recv --watch --json (NDJSON)"
+assert_fails "recv --peek --watch rejected" env REX_BLOCK="$ORCH_A" "$PGN" recv --peek --watch
+REX_BLOCK="$ORCH_A" "$PGN" send worker-b-renamed "queued before watch" >/dev/null
+WATCH_OUT="$TMP/watch.ndjson"
+REX_BLOCK="$WORKER_B2" "$PGN" recv --watch --json > "$WATCH_OUT" &
+WATCH_PID=$!
+sleep 0.5
+REX_BLOCK="$ORCH_A" "$PGN" send worker-b-renamed "sent while watching" >/dev/null
+for _ in $(seq 1 25); do
+  if [ "$(wc -l < "$WATCH_OUT")" -ge 2 ]; then
+    break
+  fi
+  sleep 0.1
+done
+kill "$WATCH_PID" 2>/dev/null || true
+wait "$WATCH_PID" 2>/dev/null || true
+assert_eq "2" "$(wc -l < "$WATCH_OUT" | tr -d ' ')" "watch emitted 2 NDJSON lines"
+assert_eq "queued before watch" "$(sed -n '1p' "$WATCH_OUT" | jq -r '.body')" "first streamed line matches pre-queued message"
+assert_eq "sent while watching" "$(sed -n '2p' "$WATCH_OUT" | jq -r '.body')" "second streamed line matches live message"
 
 echo "ALL INTEGRATION TESTS PASSED!"

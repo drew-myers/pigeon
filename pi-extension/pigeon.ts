@@ -1,5 +1,4 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { type ChildProcess, spawn } from "node:child_process";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 
@@ -8,7 +7,6 @@ interface RegisterResult {
 	session_id: string;
 	name: string;
 	parent_block_id: string | null;
-	notify_path: string;
 }
 
 interface IncomingMessage {
@@ -37,25 +35,13 @@ function formatMessageForModel(msg: IncomingMessage): string {
 	].join("\n\n");
 }
 
-function readNotifySignature(notifyPath: string): string | null {
-	try {
-		const stat = fs.statSync(notifyPath);
-		return `${stat.mtimeMs}:${stat.size}`;
-	} catch {
-		return null;
-	}
-}
-
 export default function (pi: ExtensionAPI) {
-	let watcher: fs.FSWatcher | undefined;
-	let pollTimer: ReturnType<typeof setInterval> | undefined;
-	let notifyPath: string | undefined;
-	let lastNotifySig: string | null = null;
+	let watchProc: ChildProcess | undefined;
+	let restartTimer: ReturnType<typeof setTimeout> | undefined;
 	let agentName: string | undefined;
+	let active = false;
 	let muted = false;
 	let closed = false;
-	let draining = false;
-	let drainQueued = false;
 	let syncingSessionName = false;
 	let activeCtx: ExtensionContext | undefined;
 
@@ -65,23 +51,43 @@ export default function (pi: ExtensionAPI) {
 		ctx.ui.setStatus("pigeon", `pgn: ${agentName}${suffix}`);
 	}
 
+	function stopWatcher() {
+		if (restartTimer) {
+			clearTimeout(restartTimer);
+			restartTimer = undefined;
+		}
+		if (watchProc) {
+			const proc = watchProc;
+			watchProc = undefined;
+			proc.kill("SIGTERM");
+		}
+	}
+
 	function teardown() {
 		closed = true;
-		if (watcher) {
-			watcher.close();
-			watcher = undefined;
-		}
-		if (pollTimer) {
-			clearInterval(pollTimer);
-			pollTimer = undefined;
-		}
+		active = false;
+		stopWatcher();
 		if (activeCtx?.hasUI) {
 			activeCtx.ui.setStatus("pigeon", undefined);
 		}
-		notifyPath = undefined;
-		lastNotifySig = null;
 		agentName = undefined;
 		activeCtx = undefined;
+	}
+
+	function deliverMessage(msg: IncomingMessage) {
+		if (closed) return;
+		pi.sendMessage(
+			{
+				customType: "pigeon",
+				content: formatMessageForModel(msg),
+				display: true,
+				details: msg,
+			},
+			{
+				deliverAs: "followUp",
+				triggerTurn: true,
+			},
+		);
 	}
 
 	async function runPgn(args: string[]): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
@@ -97,82 +103,47 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	async function drainInbox(force = false) {
-		if (closed || (muted && !force)) return;
-		if (draining) {
-			drainQueued = true;
-			return;
-		}
-		draining = true;
-		try {
-			do {
-				drainQueued = false;
-				if (closed || (muted && !force)) break;
+	function startWatcher() {
+		if (closed || muted || !active || watchProc) return;
 
-				if (notifyPath) {
-					lastNotifySig = readNotifySignature(notifyPath);
-				}
+		const proc = spawn(pgnBin(), ["recv", "--watch", "--json"], {
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		watchProc = proc;
 
-				const res = await runPgn(["recv", "--json"]);
-				if (!res.ok || closed) break;
-
-				let messages: IncomingMessage[];
+		let buffer = "";
+		proc.stdout?.setEncoding("utf8");
+		proc.stdout?.on("data", (chunk: string) => {
+			if (closed || watchProc !== proc) return;
+			buffer += chunk;
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
+			for (const line of lines) {
+				const trimmed = line.trim();
+				if (!trimmed) continue;
 				try {
-					messages = JSON.parse(res.stdout) as IncomingMessage[];
+					deliverMessage(JSON.parse(trimmed) as IncomingMessage);
 				} catch {
-					break;
+					// Ignore malformed lines rather than dropping the stream.
 				}
-
-				for (const msg of messages) {
-					if (closed) break;
-					pi.sendMessage(
-						{
-							customType: "pigeon",
-							content: formatMessageForModel(msg),
-							display: true,
-							details: msg,
-						},
-						{
-							deliverAs: "followUp",
-							triggerTurn: true,
-						},
-					);
-				}
-			} while (drainQueued && !closed);
-		} finally {
-			draining = false;
-		}
-	}
-
-	function startWatching(targetPath: string) {
-		const dir = path.dirname(targetPath);
-		const fileName = path.basename(targetPath);
-		lastNotifySig = readNotifySignature(targetPath);
-
-		try {
-			watcher = fs.watch(dir, (_event, changed) => {
-				if (closed) return;
-				if (!changed || changed.toString() === fileName) {
-					void drainInbox();
-				}
-			});
-			watcher.unref?.();
-			watcher.on("error", () => {
-				// Fallback polling continues even if the OS watcher drops.
-			});
-		} catch {
-			// Fallback polling handles environments where fs.watch is unavailable.
-		}
-
-		pollTimer = setInterval(() => {
-			if (closed || muted || !notifyPath) return;
-			const sig = readNotifySignature(notifyPath);
-			if (sig !== null && sig !== lastNotifySig) {
-				lastNotifySig = sig;
-				void drainInbox();
 			}
-		}, 2000);
-		pollTimer.unref?.();
+		});
+
+		proc.on("error", () => {
+			// Exit handler below schedules a restart if still active.
+		});
+
+		proc.on("exit", () => {
+			if (watchProc !== proc) return;
+			watchProc = undefined;
+			if (!closed && !muted && active) {
+				restartTimer = setTimeout(() => {
+					restartTimer = undefined;
+					startWatcher();
+				}, 1500);
+				restartTimer.unref?.();
+			}
+		});
 	}
 
 	pi.registerMessageRenderer("pigeon", (message, { expanded, outputPad }, theme) => {
@@ -224,7 +195,7 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		agentName = info.name;
-		notifyPath = info.notify_path;
+		active = true;
 
 		if (process.env.PIGEON_NAME?.trim() && !pi.getSessionName()) {
 			syncingSessionName = true;
@@ -236,12 +207,11 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		updateStatus(ctx);
-		startWatching(info.notify_path);
-		await drainInbox();
+		startWatcher();
 	});
 
 	pi.on("session_info_changed", async (event, ctx) => {
-		if (closed || syncingSessionName || !notifyPath) return;
+		if (closed || syncingSessionName || !active) return;
 		const newName = event.name?.trim();
 		if (!newName || newName === agentName) return;
 
@@ -270,6 +240,7 @@ export default function (pi: ExtensionAPI) {
 			const sub = args.trim().split(/\s+/)[0] || "ls";
 			if (sub === "mute") {
 				muted = true;
+				stopWatcher();
 				updateStatus(ctx);
 				ctx.ui.notify("pigeon auto-delivery muted. Use /pgn unmute or /pgn recv.", "info");
 				return;
@@ -277,12 +248,27 @@ export default function (pi: ExtensionAPI) {
 			if (sub === "unmute") {
 				muted = false;
 				updateStatus(ctx);
+				startWatcher();
 				ctx.ui.notify("pigeon auto-delivery resumed.", "info");
-				await drainInbox();
 				return;
 			}
 			if (sub === "recv") {
-				await drainInbox(true);
+				const res = await runPgn(["recv", "--json"]);
+				if (!res.ok) {
+					ctx.ui.notify(`pigeon: ${res.error}`, "error");
+					return;
+				}
+				try {
+					const messages = JSON.parse(res.stdout) as IncomingMessage[];
+					for (const msg of messages) {
+						deliverMessage(msg);
+					}
+					if (messages.length === 0) {
+						ctx.ui.notify("No queued pigeon messages.", "info");
+					}
+				} catch {
+					ctx.ui.notify("pigeon: failed to parse recv output", "error");
+				}
 				return;
 			}
 			if (sub === "ls") {

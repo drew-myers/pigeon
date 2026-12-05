@@ -5,6 +5,7 @@ import pf.Env
 import pf.IOErr
 import pf.OsStr
 import pf.Path
+import pf.Sleep
 import pf.Sqlite
 import pf.Stderr
 import pf.Stdin
@@ -14,7 +15,6 @@ import Args
 import Help
 import Rex
 import Skill
-import Store
 import Store
 
 main! : List(OsStr) => Try({}, _)
@@ -161,7 +161,6 @@ cmd_register! = |opts| {
 
 	_ = prune_stale!(Exclude(Agents.sanitize_id(env.ctx.session_id)))
 
-	notify = Store.notify_path(env.dir, caller.block_id).display()
 	if opts.json {
 		Stdout.line!(
 			Json.to_str({
@@ -169,7 +168,6 @@ cmd_register! = |opts| {
 				session_id: caller.session_id,
 				name: caller.name,
 				parent_block_id: caller.parent_block_id,
-				notify_path: notify,
 			}),
 		)
 	} else {
@@ -372,16 +370,13 @@ cmd_ls! = |opts| {
 	}
 }
 
-cmd_recv! : Args.RecvOpts => Try({}, _)
-cmd_recv! = |opts| {
-	session = load_session!()?
-	agent_map = Dict.from_list(session.agents.map(|a| (a.block_id, a)))
-	msgs = Store.claim_messages!(session.env.db, session.caller.block_id, opts.mode)?
-
-	enriched = msgs.map(|m| {
+enrich_messages : List(Store.Message), Agents.Agent, List(Agents.Agent) -> List({ id : I64, from_block_id : Str, from_name : Str, from_rel : Agents.Relation, reply_target : Str, body : Str, created_at : Str })
+enrich_messages = |msgs, caller, agents| {
+	agent_map = Dict.from_list(agents.map(|a| (a.block_id, a)))
+	msgs.map(|m| {
 		(from_name, from_rel, reply_target) = match agent_map.get(m.from_block_id) {
 			Ok(sender) => {
-				rel = Agents.relation_of(session.caller, sender)
+				rel = Agents.relation_of(caller, sender)
 				reply = if rel == Parent { "parent" } else { sender.name }
 				(sender.name, rel, reply)
 			}
@@ -397,26 +392,98 @@ cmd_recv! = |opts| {
 			created_at: m.created_at,
 		}
 	})
+}
 
-	if opts.json {
-		json_msgs = enriched.map(|m| {
-			id: m.id,
-			from_block_id: m.from_block_id,
-			from_name: m.from_name,
-			from_relation: Agents.relation_to_str(m.from_rel),
-			reply_target: m.reply_target,
-			body: m.body,
-			created_at: m.created_at,
-		})
-		Stdout.line!(Json.to_str(json_msgs))
-	} else {
-		for m in enriched {
-			sender_label = if m.from_rel == Parent { "parent (${m.from_name})" } else { m.from_name }
-			Stdout.line!("[#${m.id.to_str()} from: ${sender_label} at ${m.created_at}]")?
-			Stdout.line!(m.body)?
-			Stdout.line!("")?
+message_to_json_record : { id : I64, from_block_id : Str, from_name : Str, from_rel : Agents.Relation, reply_target : Str, body : Str, created_at : Str } -> { id : I64, from_block_id : Str, from_name : Str, from_relation : Str, reply_target : Str, body : Str, created_at : Str }
+message_to_json_record = |m| {
+	id: m.id,
+	from_block_id: m.from_block_id,
+	from_name: m.from_name,
+	from_relation: Agents.relation_to_str(m.from_rel),
+	reply_target: m.reply_target,
+	body: m.body,
+	created_at: m.created_at,
+}
+
+print_recv_text! : { id : I64, from_block_id : Str, from_name : Str, from_rel : Agents.Relation, reply_target : Str, body : Str, created_at : Str } => Try({}, _)
+print_recv_text! = |m| {
+	sender_label = if m.from_rel == Parent { "parent (${m.from_name})" } else { m.from_name }
+	Stdout.line!("[#${m.id.to_str()} from: ${sender_label} at ${m.created_at}]")?
+	Stdout.line!(m.body)?
+	Stdout.line!("")
+}
+
+read_notify_token! : Path => Str
+read_notify_token! = |notify|
+	Path.read_utf8!(notify) ?? ""
+
+cmd_recv! : Args.RecvOpts => Try({}, _)
+cmd_recv! = |opts| {
+	session = load_session!()?
+	match opts.mode {
+		Claim => {
+			msgs = Store.claim_messages!(session.env.db, session.caller.block_id, Claim)?
+			enriched = enrich_messages(msgs, session.caller, session.agents)
+			if opts.json {
+				Stdout.line!(Json.to_str(enriched.map(message_to_json_record)))
+			} else {
+				for m in enriched {
+					print_recv_text!(m)?
+				}
+				Ok({})
+			}
 		}
-		Ok({})
+		Peek => {
+			msgs = Store.claim_messages!(session.env.db, session.caller.block_id, Peek)?
+			enriched = enrich_messages(msgs, session.caller, session.agents)
+			if opts.json {
+				Stdout.line!(Json.to_str(enriched.map(message_to_json_record)))
+			} else {
+				for m in enriched {
+					print_recv_text!(m)?
+				}
+				Ok({})
+			}
+		}
+		Watch => watch_recv!(session, opts.json)
+	}
+}
+
+watch_recv! : Session, Bool => Try({}, _)
+watch_recv! = |session, as_json| {
+	notify = Store.notify_path(session.env.dir, session.caller.block_id)
+	var $last_token = read_notify_token!(notify)
+	var $check_now = True
+	var $ticks = 0.U64
+
+	while True {
+		if $check_now {
+			msgs = Store.claim_messages!(session.env.db, session.caller.block_id, Claim)?
+			if !msgs.is_empty() {
+				# Refresh agents from SQLite so children spawned after watch started resolve by name.
+				agents = Store.list_agents!(session.env.db)?
+				caller = agents.find_first(|a| a.block_id == session.caller.block_id) ?? session.caller
+				enriched = enrich_messages(msgs, caller, agents)
+				for m in enriched {
+					if as_json {
+						Stdout.line!(Json.to_str(message_to_json_record(m)))?
+					} else {
+						print_recv_text!(m)?
+					}
+				}
+			}
+			$last_token = read_notify_token!(notify)
+			$check_now = False
+			$ticks = 0
+		}
+
+		Sleep.millis!(200)?
+		$ticks = $ticks + 1
+		current_token = read_notify_token!(notify)
+		if current_token != $last_token or $ticks >= 25 {
+			$last_token = current_token
+			$check_now = True
+		}
 	}
 }
 
@@ -560,6 +627,7 @@ describe = |err|
 		}
 		InvalidLimit(val) => "Invalid limit '${val}': expected a positive integer."
 		InvalidMeshAction(val) => "Unknown argument '${val}' for mesh. Expected: on, off, or status."
+		IncompatibleOptions(a, b) => "Cannot combine '${a}' and '${b}'."
 		EmptyName => "Agent name cannot be empty."
 		ReservedName(name) => "Agent name '${name}' is reserved."
 		NameInUse(name, block_id) => "Name '${name}' is already in use by live agent ${Agents.short_block_id(block_id)}."
