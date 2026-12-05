@@ -47,6 +47,13 @@ Agents could manually bash call receive but the pi extension makes this a bit mo
 ### Context Management and Agent Instruction
 The install command installs a thin skill (via `pgn skill --stub`) that points to `pgn skill`. That sleight of hand allows us to return different information from `pgn skill` based on whether the caller is parent or child, or if mesh mode is on!
 
+### Limitations
+Right now it always launches in a new rex tab, which probably will get bloated on large networks and isn't flexible if you want them it opened as a pane.
+
+Doesn't support dispatching agents to different machines, assumes all in one rex session which inherently is all on one machine.
+
+Probably lots more I'm not thinking of!
+
 ## Build & install
 
 Inside `nix develop` (or with `just` installed):
